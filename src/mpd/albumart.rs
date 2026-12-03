@@ -193,6 +193,7 @@ async fn mpd_binary_to_file(
                 offset += binary_size;
             }
         }
+        pic_file.flush().await?;
         let hash = hasher.finish();
         Ok(Some(hash))
     } else {
