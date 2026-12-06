@@ -41,6 +41,7 @@ pub async fn start(mpd_state_server: Arc<MpdStateServer>) -> Result<(Connection,
         loop {
             if let Err(e) = notify_loop(&connection2, &mut rx, &client).await {
                 error!("D-Bus property change notifier dead, restarting. Reason: {e}");
+                tokio::time::sleep(crate::RETRY_INTERVAL).await;
             }
         }
     });

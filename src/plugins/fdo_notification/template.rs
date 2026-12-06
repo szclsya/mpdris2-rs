@@ -104,6 +104,7 @@ pub fn format_notification(state: &MpdState, tmpl: &str, max_seg_len: usize) -> 
 }
 
 fn str_clamp(s: &str, max_len: usize) -> Cow<'_, str> {
+    let max_len = max_len.max(3);
     let chars = s.chars();
     let len = chars.clone().count();
     if len < max_len {

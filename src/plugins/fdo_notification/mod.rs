@@ -253,18 +253,18 @@ impl<'a> FdoNotificationRelay<'a> {
         let album_art = state.album_art.clone().map(|p| format!("file://{}", p.display()));
         let can_next = state.next_song.is_some() || state.loop_state == MpdLoopState::Playlist;
 
-        // Update last notification
-        last_notification.summary.clone_from(&summary);
-        last_notification.body.clone_from(&body);
-        last_notification.album_art.clone_from(&album_art);
-
-        if summary != last_notification.summary
+        if summary == last_notification.summary
             && body == last_notification.body
             && album_art == last_notification.album_art
         {
             debug!("Same notification, not sending");
             return Ok(());
         }
+
+        // Update last notification
+        last_notification.summary.clone_from(&summary);
+        last_notification.body.clone_from(&body);
+        last_notification.album_art.clone_from(&album_art);
 
         // If last notification is sent within interval, ignore this message
         // This is a rate-limit measure to prevent this error:

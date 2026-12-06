@@ -93,7 +93,7 @@ pub async fn repeated_update_album_art(
     let mut i = 1;
     loop {
         trace!("Running repeated album art update: {i}/{retry}");
-        if i == retry {
+        if i > retry {
             break;
         }
         i += 1;

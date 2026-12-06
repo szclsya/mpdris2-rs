@@ -110,8 +110,7 @@ impl MpdStateServer {
 
     pub async fn get_track(&self, id: u64) -> Result<Option<SongMetadata>> {
         let response = self.issue_command(&format!("playlistid {id}")).await?;
-        let mut hashmap: HashMap<String, Vec<String>> =
-            response.fields.into_iter().map(|d| (d.0, vec![d.1])).collect();
+        let mut hashmap: HashMap<String, Vec<String>> = response.field_map();
         let metadata = hashmap_to_song_metadata(&mut hashmap)?;
         Ok(metadata)
     }
