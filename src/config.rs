@@ -1,5 +1,4 @@
-/// The configuration file format
-//use clap::{ArgAction, Parser};
+/// The command line arguments format
 use argh::FromArgs;
 
 #[derive(FromArgs, Debug)]
