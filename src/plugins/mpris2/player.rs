@@ -22,7 +22,7 @@ impl PlayerInterface {
 impl PlayerInterface {
     #[zbus()]
     async fn play(&self, #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>) {
-        match self.mpdclient.issue_command("play").await {
+        match self.mpdclient.command("play").await {
             Ok(_) => {
                 PlayerInterface::playback_status_changed(self, &ctxt).await.ok();
             }
@@ -34,7 +34,7 @@ impl PlayerInterface {
 
     #[zbus()]
     async fn pause(&self, #[zbus(signal_emitter)] ctxt: SignalEmitter<'_>) {
-        match self.mpdclient.issue_command("pause 1").await {
+        match self.mpdclient.command("pause 1").await {
             Ok(_) => {
                 PlayerInterface::playback_status_changed(self, &ctxt).await.ok();
             }
@@ -51,7 +51,7 @@ impl PlayerInterface {
             MpdPlaybackState::Stopped => "play",
             _ => "pause",
         };
-        match self.mpdclient.issue_command(command).await {
+        match self.mpdclient.command(command).await {
             Ok(_) => {
                 PlayerInterface::playback_status_changed(self, &ctxt).await.ok();
             }
@@ -63,7 +63,7 @@ impl PlayerInterface {
 
     #[zbus()]
     async fn next(&self) {
-        self.mpdclient.issue_command("next").await.ok();
+        self.mpdclient.command("next").await.ok();
     }
 
     #[zbus()]
@@ -77,7 +77,7 @@ impl PlayerInterface {
             cmd = "seekcur 0";
         }
 
-        match self.mpdclient.issue_command(cmd).await {
+        match self.mpdclient.command(cmd).await {
             Ok(_) => {
                 if cmd == "seekcur 0" {
                     PlayerInterface::seeked(&ctxt, 0).await.ok();
@@ -91,7 +91,7 @@ impl PlayerInterface {
 
     #[zbus()]
     async fn stop(&self) {
-        self.mpdclient.issue_command("stop").await.ok();
+        self.mpdclient.command("stop").await.ok();
     }
 
     #[zbus()]
@@ -99,7 +99,7 @@ impl PlayerInterface {
         let symbol = if ms > 0 { '+' } else { '-' };
         let t = Duration::from_micros(ms.unsigned_abs());
         let cmd = format!("seekcur {symbol}{}", t.as_secs());
-        if let Err(e) = self.mpdclient.issue_command(&cmd).await {
+        if let Err(e) = self.mpdclient.command(&cmd).await {
             error!("org.mpris.MediaPlayer2.Player.Seek failed: {e}");
         }
         // Don't emit signal. The notifier will do it for us
@@ -119,7 +119,7 @@ impl PlayerInterface {
         if song == object_path_to_id(&track_id) {
             let pos = Duration::from_micros(position as u64);
             let cmd = format!("seekcur {}", pos.as_secs());
-            if let Err(e) = self.mpdclient.issue_command(&cmd).await {
+            if let Err(e) = self.mpdclient.command(&cmd).await {
                 error!("org.mpris.MediaPlayer2.Player.SetPosition failed: {e}");
             } else {
                 PlayerInterface::seeked(&ctxt, position).await.ok();
@@ -132,7 +132,7 @@ impl PlayerInterface {
     #[zbus()]
     async fn open_uri(&self, uri: &str) {
         let cmd = format!("add \"{uri}\"");
-        self.mpdclient.issue_command(&cmd).await.ok();
+        self.mpdclient.command(&cmd).await.ok();
     }
 
     #[zbus(property)]
@@ -153,7 +153,7 @@ impl PlayerInterface {
             MpdLoopState::Playlist => ["repeat 1", "single 0"],
         };
         for cmd in commands {
-            self.mpdclient.issue_command(cmd).await.ok();
+            self.mpdclient.command(cmd).await.ok();
         }
     }
 
@@ -173,7 +173,7 @@ impl PlayerInterface {
     #[zbus(property)]
     async fn set_shuffle(&self, shuffle: bool) {
         let cmd = if shuffle { "random 1" } else { "random 0" };
-        self.mpdclient.issue_command(cmd).await.ok();
+        self.mpdclient.command(cmd).await.ok();
     }
 
     #[zbus(property)]
@@ -206,7 +206,7 @@ impl PlayerInterface {
     async fn set_volume(&self, volume: f64) {
         let volume = (volume * 100.0).clamp(0.0, 100.0).round();
         let cmd = format!("setvol {volume}");
-        self.mpdclient.issue_command(&cmd).await.ok();
+        self.mpdclient.command(&cmd).await.ok();
     }
 
     #[zbus(property)]

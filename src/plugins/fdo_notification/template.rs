@@ -49,23 +49,13 @@ pub fn format_notification(state: &MpdState, tmpl: &str, max_seg_len: usize) -> 
         res = res
             .replace("%album%", &str_clamp(song.album.as_deref().unwrap_or_default(), max_seg_len));
         // %album_artist%
-        res = res.replace(
-            "%album_artist%",
-            &str_clamp(&song.album_artist.join(", "), max_seg_len),
-        );
+        res = res.replace("%album_artist%", &str_clamp(&song.album_artist.join(", "), max_seg_len));
         // %artist%
-        res = res.replace(
-            "%artist%",
-            &str_clamp(&song.artist.join(", "), max_seg_len),
-        );
+        res = res.replace("%artist%", &str_clamp(&song.artist.join(", "), max_seg_len));
         // %composer%
-        res = res.replace(
-            "%composer%",
-            &str_clamp(&song.composer.join(", "), max_seg_len),
-        );
+        res = res.replace("%composer%", &str_clamp(&song.composer.join(", "), max_seg_len));
         // %genre%
-        res = res
-            .replace("%genre%", &str_clamp(&song.genre.join(", "), max_seg_len));
+        res = res.replace("%genre%", &str_clamp(&song.genre.join(", "), max_seg_len));
         // %disc%
         res = res
             .replace("%disc%", &str_clamp(song.disc.as_deref().unwrap_or_default(), max_seg_len));
@@ -73,10 +63,7 @@ pub fn format_notification(state: &MpdState, tmpl: &str, max_seg_len: usize) -> 
         res = res
             .replace("%track%", &str_clamp(song.track.as_deref().unwrap_or_default(), max_seg_len));
         // %comment%
-        res = res.replace(
-            "%comment%",
-            &str_clamp(&song.comment.join(", "), max_seg_len),
-        );
+        res = res.replace("%comment%", &str_clamp(&song.comment.join(", "), max_seg_len));
         res = res.replace("%empty%", "");
     } else {
         // null replaces

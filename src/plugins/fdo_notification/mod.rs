@@ -171,9 +171,9 @@ impl<'a> FdoNotificationRelay<'a> {
                 // Read the real action
                 let (_id, body): (u32, String) = signal.body().deserialize()?;
                 match body.as_str() {
-                    "play" => self.client.issue_command("play").await?,
-                    "play-pause" => self.client.issue_command("pause").await?,
-                    "next" => self.client.issue_command("next").await?,
+                    "play" => self.client.command("play").await?,
+                    "play-pause" => self.client.command("pause").await?,
+                    "next" => self.client.command("next").await?,
                     _ => bail!("Invalid notification action"),
                 };
             }
@@ -202,16 +202,6 @@ impl<'a> FdoNotificationRelay<'a> {
 
     async fn send_notification(&self) -> Result<()> {
         let mut last_notification = self.last_notification.lock().await;
-        // Check if the last notification has expired, if the notification server hasn't notified us
-        if last_notification.time.elapsed() > self.settings.timeout {
-            debug!("Last notification timed out. Resetting internal register.");
-            last_notification.id = 0;
-        }
-
-        debug!(
-            "Last notification sent on {:?}, we shouldn't be hitting rate limits",
-            last_notification.time.elapsed()
-        );
 
         let state = self.state.read().await;
         let (summary, body) = match state.playback_state {
@@ -259,6 +249,12 @@ impl<'a> FdoNotificationRelay<'a> {
         {
             debug!("Same notification, not sending");
             return Ok(());
+        }
+
+        // Check if the last notification has expired, if the notification server hasn't notified us
+        if last_notification.time.elapsed() > self.settings.timeout {
+            debug!("Last notification timed out. Resetting internal register.");
+            last_notification.id = 0;
         }
 
         // Update last notification

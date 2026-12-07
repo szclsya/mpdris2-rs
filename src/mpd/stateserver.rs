@@ -104,7 +104,7 @@ impl MpdStateServer {
     }
 
     pub async fn get_track(&self, id: u64) -> Result<Option<SongMetadata>> {
-        let response = self.issue_command(&format!("playlistid {id}")).await?;
+        let response = self.command(&format!("playlistid {id}")).await?;
         let mut hashmap: HashMap<String, Vec<String>> = response.field_map();
         let metadata = hashmap_to_song_metadata(&mut hashmap)?;
         Ok(metadata)
@@ -113,7 +113,7 @@ impl MpdStateServer {
     pub async fn get_playlist(&self) -> Result<Vec<SongMetadata>> {
         let mut res = Vec::new();
 
-        let response = self.issue_command("playlistinfo").await?;
+        let response = self.command("playlistinfo").await?;
         let mut buf = HashMap::new();
         for (key, value) in response.fields {
             if key == "file" && !buf.is_empty() {
@@ -135,7 +135,7 @@ impl MpdStateServer {
         Ok(res)
     }
 
-    pub async fn issue_command(&self, cmd: &str) -> Result<types::MpdResponse> {
+    pub async fn command(&self, cmd: &str) -> Result<types::MpdResponse> {
         let mut client = self.query_client.lock().await;
         match client.command(cmd).await {
             Ok(resp) => Ok(resp),

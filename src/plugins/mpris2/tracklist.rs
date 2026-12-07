@@ -67,7 +67,7 @@ impl TracklistInterface {
         let Some(id) = object_path_to_id(&track) else { return Ok(()) };
 
         let cmd = format!("playid {id}");
-        match self.mpdclient.issue_command(&cmd).await {
+        match self.mpdclient.command(&cmd).await {
             Ok(_resp) => {
                 let mut new_metadata = self.get_tracks_metadata(vec![track.clone()]).await?;
                 // get_tracks_metadata skips unknown ids, so this may be empty
@@ -112,7 +112,7 @@ impl TracklistInterface {
 
     #[zbus(property)]
     async fn tracks(&self) -> Vec<ObjectPath<'_>> {
-        let resp = match self.mpdclient.issue_command("playlistinfo").await {
+        let resp = match self.mpdclient.command("playlistinfo").await {
             Ok(resp) => resp,
             Err(e) => {
                 error!("org.mpris.MediaPlayer2.Tracks failed: {e}");
