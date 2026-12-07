@@ -3,11 +3,7 @@ use bytes::Bytes;
 use log::warn;
 use std::mem::discriminant;
 use std::path::PathBuf;
-use std::{
-    collections::{HashMap, VecDeque},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{sync::RwLock, task::JoinHandle};
 
 use crate::types::{PlayerStateChange, SongMetadata};
@@ -56,7 +52,8 @@ impl From<&str> for MpdStateChanged {
 
 pub struct Mpdris2State {
     pub album_art_dir: PathBuf,
-    pub album_art_cache: Arc<RwLock<VecDeque<(u64, u64)>>>,
+    // HashMap<song metadata hash, picture binary hash>
+    pub album_art_cache: Arc<RwLock<HashMap<u64, u64>>>,
     pub album_art_updating: Arc<RwLock<Option<JoinHandle<()>>>>,
     pub mpdstate: Arc<RwLock<MpdState>>,
 }

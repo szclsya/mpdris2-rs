@@ -1,60 +1,63 @@
 use super::{MpdClient, types::Mpdris2State};
 use crate::types::PlayerStateChange;
 
-use anyhow::{Result, format_err};
-use log::{debug, error, trace, warn};
+use anyhow::{Context, Result, format_err};
+use log::{debug, error, trace};
 use std::{
+    collections::HashSet,
     hash::Hasher,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 use tokio::{
-    fs,
-    fs::File,
+    fs::{self, File},
     io::{AsyncWriteExt, BufWriter},
-    sync::Mutex,
-    sync::broadcast::Sender,
+    sync::{Mutex, broadcast::Sender},
     time::sleep,
 };
 use twox_hash::XxHash3_64;
 
-const ALBUM_ART_CACHE_SIZE: usize = 20;
+const ALBUM_ART_CACHE_SIZE: usize = 8;
 
 pub async fn update_album_art(
     query_client: Arc<Mutex<MpdClient>>,
     state: Arc<Mpdris2State>,
+    force: bool,
 ) -> Result<Option<u64>> {
-    let mpdstate = state.mpdstate.read().await;
-    let current_song = mpdstate.current_song.clone();
-    drop(mpdstate);
-
-    let album_art_dir = &state.album_art_dir;
-    let mut album_art_cache = state.album_art_cache.write().await;
+    let current_song = state.mpdstate.read().await.current_song.clone();
 
     let Some(metadata) = current_song else {
         return Ok(None);
     };
-    let uri = &metadata.uri;
-
-    let name_hash = metadata.xxhash3_64();
-    let path = hash_to_album_art_path(album_art_dir, name_hash);
-    // Check if we already have this already
-    for (name_hash_l, pic_hash_l) in album_art_cache.iter() {
-        if *name_hash_l == name_hash && path.is_file() {
-            trace!("Providing album art from cache");
-            state.mpdstate.write().await.album_art = Some(path);
-            return Ok(Some(*pic_hash_l));
+    let metadata_hash = metadata.xxhash3_64();
+    // First check if the album art is in cache
+    if !force {
+        let album_art_cache = state.album_art_cache.read().await;
+        if let Some(binary_hash) = album_art_cache.get(&metadata_hash) {
+            // Sanity check on files
+            let path = hash_to_album_art_path(&state.album_art_dir, *binary_hash);
+            if !path.is_file() {
+                debug!(
+                    "Album art in cache but disappeared in tmpdir, probably evicted. Refetching"
+                );
+            } else {
+                debug!("Using cached album art");
+                state.mpdstate.write().await.album_art = Some(path);
+                return Ok(Some(*binary_hash));
+            }
         }
     }
 
     trace!("Requested album art not in cache, fetching...");
-    let mut new_pic_hash = None;
+    let mut album_art_cache = state.album_art_cache.write().await;
+    let tmp_path = state.album_art_dir.join("tmp");
+    let mut new_binary_hash = None;
     for cmd in ["readpicture", "albumart"] {
         let mut c = query_client.lock().await;
-        match mpd_binary_to_file(&mut c, cmd, uri, &path).await {
-            Ok(Some(pic_hash)) => {
-                new_pic_hash = Some(pic_hash);
+        match mpd_binary_to_file(&mut c, cmd, &metadata.uri, &tmp_path).await {
+            Ok(Some(binary_hash)) => {
+                new_binary_hash = Some(binary_hash);
                 break;
             }
             Ok(None) => (),
@@ -62,20 +65,29 @@ pub async fn update_album_art(
         };
     }
 
-    if let Some(pic_hash) = new_pic_hash {
-        // Update cache
-        album_art_cache.push_back((name_hash, pic_hash));
-        if album_art_cache.len() > ALBUM_ART_CACHE_SIZE {
-            let (old_name_hash, _) = album_art_cache.pop_front().unwrap();
-            let old_art_path = hash_to_album_art_path(album_art_dir, old_name_hash);
-            if let Err(e) = fs::remove_file(&old_art_path).await {
-                warn!("Failed to remove old album art at {}: {e}", old_art_path.display());
+    if let Some(binary_hash) = new_binary_hash {
+        // Check if it's a duplicate
+        let real_path = hash_to_album_art_path(&state.album_art_dir, binary_hash);
+        let cached_binary_hashes: HashSet<u64> = album_art_cache.values().copied().collect();
+        if cached_binary_hashes.contains(&binary_hash) {
+            debug!("Duplicate album art entry, discarding");
+            fs::remove_file(&tmp_path).await.context("Failed to remove tmp album art")?;
+        } else {
+            fs::rename(&tmp_path, &real_path).await?;
+            // Evict if too much. +1 since we just inserted another one
+            if cached_binary_hashes.len() + 1 > ALBUM_ART_CACHE_SIZE {
+                let deleted_hash = evict_album_art(&state.album_art_dir).await?;
+                if let Some((deleted_hash, deleted_filename)) = deleted_hash {
+                    debug!("Evicting old albumart {}", deleted_filename);
+                    album_art_cache.retain(|_, datahash| *datahash != deleted_hash);
+                }
             }
         }
-        // Update new album art
-        state.mpdstate.write().await.album_art = Some(path);
-        Ok(Some(pic_hash))
+        album_art_cache.insert(metadata_hash, binary_hash);
+        state.mpdstate.write().await.album_art = Some(real_path);
+        Ok(Some(binary_hash))
     } else {
+        debug!("No album art according to MPD");
         Ok(None)
     }
 }
@@ -101,11 +113,10 @@ pub async fn repeated_update_album_art(
         sleep(Duration::from_millis(retrieve_interval)).await;
 
         // Try to update album art
-        match update_album_art(query_client.clone(), state.clone()).await {
+        match update_album_art(query_client.clone(), state.clone(), true).await {
             Ok(Some(pic_hash)) => {
                 if last_pic_hash == Some(pic_hash) {
                     trace!("Same picture, doing nothing");
-                    last_pic_hash = Some(pic_hash);
                     continue;
                 }
                 // Declare we just updated album art
@@ -117,12 +128,9 @@ pub async fn repeated_update_album_art(
                 // Not breaking here since album art in ICY stream might come later,
                 // so we just try multiple times
             }
-            Ok(None) => {
-                // Do nothing, try again next time
-                continue;
-            }
+            Ok(None) => {}
             Err(e) => {
-                debug!("Failed to retrieve new album art: {e} in attempt {retry}.");
+                debug!("Failed to retrieve new album art: {e} in attempt {i}.");
             }
         }
     }
@@ -133,6 +141,37 @@ pub async fn repeated_update_album_art(
 fn hash_to_album_art_path(base_dir: &Path, hash: u64) -> PathBuf {
     let s = base32::encode(base32::Alphabet::Z, &hash.to_le_bytes());
     base_dir.join(s)
+}
+
+async fn evict_album_art(path: &PathBuf) -> Result<Option<(u64, String)>> {
+    let mut oldest_time = SystemTime::now();
+    let mut oldest: Option<PathBuf> = None;
+    let mut entries = fs::read_dir(path).await?;
+    while let Some(entry) = entries.next_entry().await? {
+        let mtime = entry.metadata().await?.modified().unwrap_or(SystemTime::now());
+        if mtime < oldest_time {
+            oldest_time = mtime;
+            oldest = Some(entry.path());
+        }
+    }
+
+    if let Some(oldest_path) = oldest {
+        let hash = file_to_hash(&oldest_path);
+        fs::remove_file(oldest_path).await?;
+        Ok(hash)
+    } else {
+        Ok(None)
+    }
+}
+
+fn file_to_hash(path: &Path) -> Option<(u64, String)> {
+    if let Some(name) = path.file_name().and_then(|s| s.to_str())
+        && let Some(bytes) = base32::decode(base32::Alphabet::Z, name)
+        && bytes.len() == 8
+    {
+        return Some((u64::from_le_bytes(bytes.try_into().ok()?), name.to_owned()));
+    }
+    None
 }
 
 async fn prepare_album_art_file(path: &PathBuf) -> Result<BufWriter<File>> {

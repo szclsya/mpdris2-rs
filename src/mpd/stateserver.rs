@@ -8,12 +8,7 @@ use crate::types::{MpdConnectionConfig, PlayerStateChange, SongMetadata};
 
 use anyhow::Result;
 use log::{debug, error, trace};
-use std::{
-    collections::{HashMap, VecDeque},
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     spawn,
     sync::broadcast::{Receiver, Sender, channel},
@@ -46,7 +41,7 @@ impl MpdStateServer {
             None => PathBuf::from("/tmp"),
         }
         .join("mpd/album_art/");
-        let album_art_cache = VecDeque::new();
+        let album_art_cache = HashMap::new();
         let album_art_updating = Arc::new(RwLock::new(None));
         let state = MpdState::default();
         let mpdstate = Arc::new(RwLock::new(state));
@@ -235,7 +230,7 @@ async fn full_update_status(
             ));
             *state.album_art_updating.write().await = Some(handle);
         } else {
-            update_album_art(query_client.clone(), state.clone()).await?;
+            update_album_art(query_client.clone(), state.clone(), false).await?;
         }
     }
 
